@@ -155,9 +155,12 @@ public actor GrowbaseClient {
     // MARK: Subscriptions
 
     /// Tells Growbase which App Store subscription this user owns, so Apple's
-    /// revenue events can be tied to them. Called automatically from StoreKit;
-    /// each subscription is reported once per client lifetime.
-    func linkSubscription(originalTransactionID: String) throws {
+    /// revenue events can be tied to them. The SDK calls this on its own from
+    /// StoreKit, but that check can miss a purchase made inside the app, so call
+    /// it from your purchase code too, right after a purchase succeeds. Each
+    /// subscription is reported once per client lifetime.
+    public func linkSubscription(originalTransactionID: String) throws {
+        try Self.validate(originalTransactionID, field: "original transaction ID")
         guard !linkedSubscriptions.contains(originalTransactionID) else { return }
         let payload = SubscriptionPayload(
             anonymousID: state.anonymousID,

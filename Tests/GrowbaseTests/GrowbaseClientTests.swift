@@ -60,6 +60,20 @@ struct GrowbaseClientTests {
         #expect(body["anonymous_id"] as? String != nil)
     }
 
+    @Test func rejectsAnEmptyOriginalTransactionID() async throws {
+        let analytics = try GrowbaseClient(
+            baseURL: URL(string: "https://example.com")!,
+            trackingKey: "key",
+            session: makeSession(),
+            storageURL: temporaryStorageURL()
+        )
+
+        await #expect(throws: GrowbaseClientError.invalidValue("original transaction ID")) {
+            try await analytics.linkSubscription(originalTransactionID: " ")
+        }
+        #expect(await analytics.queuedItemCount == 0)
+    }
+
     @Test func identifyAndResetPreserveQueuedIdentitySnapshots() async throws {
         let storageURL = temporaryStorageURL()
         MockURLProtocol.responses = Array(repeating: 200, count: 5)
