@@ -53,6 +53,7 @@ public actor GrowbaseClient {
         Task { await self.flush() }
         Task { await self.refreshExperiments() }
         Task { await self.watchSubscriptions() }
+        Task { await self.startCollection() }
     }
 
     init(
@@ -72,6 +73,7 @@ public actor GrowbaseClient {
         self.shouldAutomaticallyFlush = automaticallyFlush
         self.queueLimit = maximumQueueSize
         var state = try stateStore.load()
+        state.installationID = state.installationID ?? state.anonymousID
         state.trimQueue(to: maximumQueueSize)
         self.state = state
         try stateStore.save(state)
@@ -82,13 +84,15 @@ public actor GrowbaseClient {
     public func track(_ name: String, properties: [String: JSONValue] = [:]) throws {
         try Self.validate(name, field: "event name")
         try Self.validate(properties: properties)
+        var context = EventContext.properties()
+        context["installation_id"] = .string(state.installationID ?? state.anonymousID)
         let event = EventPayload(
             eventID: UUID().uuidString,
             name: name,
             occurredAt: Date(),
             anonymousID: state.anonymousID,
             appUserID: state.appUserID,
-            properties: properties
+            properties: properties.merging(["$context": .object(context)]) { _, context in context }
         )
         try validateSize(of: event)
         try updateState { $0.enqueue(.event(event), maximumCount: queueLimit) }
@@ -176,6 +180,28 @@ public actor GrowbaseClient {
         subscriptionWatcher = SubscriptionWatcher { [weak self] originalTransactionID in
             try? await self?.linkSubscription(originalTransactionID: originalTransactionID)
         }
+    }
+
+    /// Records app-owned acquisition context through the same durable event queue.
+    public func recordAttribution(source: String, payload: [String: JSONValue]) throws {
+        try Self.validate(source, field: "attribution source")
+        try track("$attribution", properties: ["source": .string(source), "payload": .object(payload)])
+    }
+
+    private func startCollection() async {
+        if state.collectionStartedAt == nil {
+            do {
+                try track("$collection_started")
+                try updateState { $0.collectionStartedAt = Date() }
+            } catch { return }
+        }
+        guard state.attributionCaptured != true else { return }
+        let installation = state.anonymousID
+        do {
+            guard let payload = try await AppleAdsAttribution.fetch(session: session), installation == state.anonymousID else { return }
+            try recordAttribution(source: "apple_ads", payload: payload)
+            try updateState { $0.attributionCaptured = true }
+        } catch { /* Retry at the next launch; never label a failure organic. */ }
     }
 
     // MARK: Delivery

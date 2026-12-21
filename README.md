@@ -122,3 +122,20 @@ Run the test suite with:
 ```sh
 swift test
 ```
+
+### Acquisition and purchase context
+
+On iOS the SDK captures the Apple Ads attribution response independently of your purchase provider. Failed lookups retry on the next launch. Events automatically include `$context` with app version/build when available, OS, platform, locale, time zone, and installation ID. Installation ID survives `reset()`; anonymous customer identity does not. `$collection_started` means the first launch with collection enabled, not the original app installation date.
+
+Record paywall presentations and purchase callbacks explicitly:
+
+```swift
+try await growbase.trackPaywallViewed(id: "onboarding", version: "2", products: ["annual"], placement: "welcome")
+let attemptID = UUID().uuidString
+try await growbase.trackPurchase(attemptID: attemptID, productID: "annual", outcome: .started, paywallID: "onboarding")
+// At the purchase callback, reuse attemptID and report succeeded/cancelled/pending/failed.
+try await growbase.trackPurchase(attemptID: attemptID, productID: "annual", outcome: .succeeded, transactionID: transactionID)
+try await growbase.linkSubscription(originalTransactionID: originalTransactionID)
+```
+
+Continue recording experiment exposures when a variant is shown. These events explain the purchase funnel; server-side Apple transactions determine revenue. Custom acquisition sources can use `recordAttribution(source:payload:)`. Do not send access tokens or customer-sensitive error messages in properties.

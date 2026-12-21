@@ -1,9 +1,12 @@
 import Foundation
 
 struct ClientState: Codable {
+    var installationID: String?
     var anonymousID: String
     var appUserID: String?
     var queue: [QueueItem] = []
+    var attributionCaptured: Bool?
+    var collectionStartedAt: Date?
     var experimentCache: ExperimentCache?
 
     mutating func enqueue(_ item: QueueItem, maximumCount: Int) {
@@ -24,7 +27,7 @@ enum QueueItem: Codable {
     case subscription(SubscriptionPayload)
 
     var isEvent: Bool {
-        if case .event = self { true } else { false }
+        if case .event(let event) = self { !["$attribution", "$collection_started"].contains(event.name) } else { false }
     }
 
     var path: String {

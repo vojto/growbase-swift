@@ -7,6 +7,35 @@ import Testing
 
 @Suite(.serialized)
 struct GrowbaseClientTests {
+    @Test func capturesAcquisitionAndPaywallContextDurably() async throws {
+        let storage = temporaryStorageURL()
+        let client = try GrowbaseClient(baseURL: URL(string: "https://example.com")!, trackingKey: "key", session: makeSession(), storageURL: storage)
+        try await client.recordAttribution(source: "apple_ads", payload: ["campaignId": 123, "attribution": true])
+        try await client.trackPaywallViewed(id: "main", version: "2", products: ["annual"], placement: "onboarding")
+        try await client.trackPurchase(attemptID: "attempt", productID: "annual", outcome: .cancelled, paywallID: "main")
+        let restored = try GrowbaseClient(baseURL: URL(string: "https://example.com")!, trackingKey: "key", session: makeSession(), storageURL: storage)
+        MockURLProtocol.responses = [200, 200, 200]
+        await restored.flush()
+        let bodies = try MockURLProtocol.requests.map(requestBody)
+        #expect(bodies.map { $0["name"] as? String } == ["$attribution", "$paywall_viewed", "$purchase"])
+        let properties = try #require(bodies[1]["properties"] as? [String: Any])
+        #expect(properties["paywall_version"] as? String == "2")
+        #expect((properties["$context"] as? [String: Any])?["os_version"] != nil)
+    }
+
+    @Test func preservesInstallationContextAcrossIdentityReset() async throws {
+        let client = try GrowbaseClient(baseURL: URL(string: "https://example.com")!, trackingKey: "key", session: makeSession(), storageURL: temporaryStorageURL())
+        try await client.track("before")
+        try await client.reset()
+        try await client.track("after")
+        MockURLProtocol.responses = [200, 200]
+        await client.flush()
+        let bodies = try MockURLProtocol.requests.map(requestBody)
+        #expect(bodies[0]["anonymous_id"] as? String != bodies[1]["anonymous_id"] as? String)
+        let contexts = bodies.map { ($0["properties"] as? [String: Any])?["$context"] as? [String: Any] }
+        #expect(contexts[0]?["installation_id"] as? String == contexts[1]?["installation_id"] as? String)
+    }
+
     @Test func persistsEventsAndSendsThemAfterRecreation() async throws {
         let storageURL = temporaryStorageURL()
         let session = makeSession()
